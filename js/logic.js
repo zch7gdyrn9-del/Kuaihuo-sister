@@ -69,8 +69,30 @@
     return '其他';
   }
 
+  // 按月稳定出现的大额入账(同一来源、至少 5 个月、金额波动小、月均≥3000)视为工资。
+  // 不依赖备注里有没有写“工资”;如果你给这个对象手动指定过分类,则以你的为准。
+  function markRecurringIncome(txs, userRules) {
+    const g = {};
+    for (const t of txs) {
+      if (t.dir !== 'in' || t.skip || t.catManual || !t.party) continue;
+      if (t.cat !== '其他收入' && t.cat !== '转账收入') continue;
+      if (userRules && userRules[t.party + '|in']) continue;
+      (g[t.src + '|' + t.party] = g[t.src + '|' + t.party] || []).push(t);
+    }
+    for (const arr of Object.values(g)) {
+      const per = {};
+      for (const t of arr) per[monthOf(t)] = (per[monthOf(t)] || 0) + t.amt;
+      const vals = Object.values(per);
+      if (vals.length < 5) continue;
+      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const sd = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length);
+      if (mean >= 3000 && sd / mean <= 0.35) for (const t of arr) t.cat = '工资';
+    }
+  }
+
   function applyCats(txs, userRules) {
     for (const t of txs) if (!t.catManual) t.cat = guessCat(t, userRules);
+    markRecurringIncome(txs, userRules);
     return txs;
   }
 
@@ -145,6 +167,7 @@
       const fixedCat = isFixedCat(o.cat);
       const regular = k >= 3 && k >= 0.5 * n;
       // 固定类目:放宽;其他类目(如会员订阅):必须很规律且金额不小
+      if (mean < 20) continue; // 过滤掉几乎为 0 的噪声项
       if (regular && ((fixedCat && cv <= 0.45) || (!fixedCat && cv <= 0.12 && mean >= 200))) {
         out.items.push({ key: o.key, cat: o.cat, name: o.name, monthly: median(vals), months: k, cv });
       } else if (o.cat === '保险' && k <= 2) {

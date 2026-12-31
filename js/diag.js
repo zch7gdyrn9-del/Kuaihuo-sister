@@ -8,7 +8,8 @@
   const maskType = t => { t = String(t || '').trim(); if (!t) return '(无类型)'; return t.length <= 10 && VOCAB.test(t) ? t : '〔未识别类型〕'; };
 
   // 文字"形状":汉字→〇,字母→a,数字→#;只保留长度和类型
-  const shape = s => String(s || '').slice(0, 14).replace(/[\u4e00-\u9fff]/g, '〇').replace(/[A-Za-z]/g, 'a').replace(/\d/g, '#') || '(空)';
+  // 逐字符打码(按码点处理,表情也会被遮住):汉字/表情等非 ASCII→〇,字母→a,数字→#,只保留 ASCII 标点
+  const shape = s => Array.from(String(s || '')).slice(0, 14).map(ch => /[A-Za-z]/.test(ch) ? 'a' : /\d/.test(ch) ? '#' : /[^\x00-\x7F]/.test(ch) ? '〇' : (/[\s]/.test(ch) ? ' ' : '·')).join('') || '(空)';
 
   const bucket = x => x < 100 ? '<100' : x < 1000 ? '100~999' : x < 5000 ? '1千~4999' : x < 20000 ? '5千~1.9万' : '≥2万';
   const BUCKETS = ['<100', '100~999', '1千~4999', '5千~1.9万', '≥2万'];
@@ -25,7 +26,7 @@
     const real = allTxs.filter(t => !t.demo);
     const demoOnly = !real.length && allTxs.length > 0;
     const txs = real.length ? real : allTxs;
-    L.push('【小账本 · 脱敏诊断报告】版本 1.5');
+    L.push('【小账本 · 脱敏诊断报告】版本 1.6');
     L.push('已去除:姓名、商户名、卡号、备注、具体金额、具体日期。只含笔数、占比、金额档位和文字形状。');
     if (demoOnly) L.push('(注意:当前只有示例数据)');
     L.push('');
@@ -114,11 +115,22 @@
       L.push('');
     }
 
-    // 8. 收入与固定支出
+    // 8a. 收入来源对象(按金额前 6,只显示打码形状)
+    {
+      const g = {};
+      for (const t of ins) { const k = t.src + '|' + shape(t.party) + '|' + t.cat; const o = g[k] || (g[k] = { n: 0, s: 0, ms: new Set(), a: [] }); o.n++; o.s += t.amt; o.ms.add(t.date.slice(0, 7)); o.a.push(t.amt); }
+      L.push('■ 8. 收入来源(按金额前 6;来源|对象名形状|当前分类)');
+      for (const [k, o] of Object.entries(g).sort((a, b) => b[1].s - a[1].s).slice(0, 6)) {
+        const [src, sh, cat] = k.split('|');
+        L.push(`  ${SRC[src] || src}|${sh}|${cat}:${o.ms.size} 个月 ${o.n} 笔,占收入 ${pct(o.s, inSum)},单笔中位数档 ${bucket(o.a.sort((x, y) => x - y)[o.a.length >> 1])}`);
+      }
+      L.push('');
+    }
+    // 9. 收入与固定支出
     const sg = Logic.suggest(txs, today), fp = Logic.fixedPlan(txs, today, settings);
     const wageMonths = new Set(ins.filter(t => t.cat === '工资').map(t => t.date.slice(0, 7))).size;
     const trIn = ins.filter(t => t.cat === '转账收入').reduce((a, t) => a + t.amt, 0);
-    L.push('■ 8. 收入与固定支出');
+    L.push('■ 9. 收入与固定支出');
     L.push(`  识别到工资的月份数 ${wageMonths};“转账收入”占全部收入 ${pct(trIn, inSum)};稳定收入档位 ≈ ${fmt(r100(sg.stable))}/月(${sg.stableNote || ''})`);
     L.push(`  固定支出合计 ≈ ${fmt(r100(fp.total))}/月,共 ${fp.rows.length} 项:`);
     const fixedBy = {};
