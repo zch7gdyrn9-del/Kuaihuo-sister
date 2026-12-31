@@ -480,7 +480,7 @@
       <section class="card" style="margin-top:14px"><h2>其他</h2><div class="btns">
         ${demoN ? `<button class="btn ghost block" data-act="cleardemo">清除示例数据(${demoN} 条)</button>` : `<button class="btn ghost block" data-act="demo">载入示例数据</button>`}
         <button class="btn danger block" data-act="wipe">删除全部数据</button></div>
-        <p class="hint" style="margin-top:10px">已学习的分类规则:${Object.keys(S.settings.rules).length} 条 · 版本 1.8</p></section>`;
+        <p class="hint" style="margin-top:10px">已学习的分类规则:${Object.keys(S.settings.rules).length} 条 · 版本 1.9</p></section>`;
   }
 
   // ---------- 弹层 ----------

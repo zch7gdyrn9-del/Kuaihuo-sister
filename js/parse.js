@@ -239,7 +239,7 @@
       return {
         id: uniqId('boc:' + hash([r.d.date, amt, r.bal, r.desc].join('|')), counts), src: 'boc',
         date: r.d.date, time: cb.time.slice(0, 5), amt, dir, party: cb.party.slice(0, 30), item: r.desc, type: cb.type, method: '', note: '',
-        skip: INTERNAL_BOC_RE.test(cb.type) ? '内部转账' : '', cat: '', _uncertain: !anyNeg && !r.dirInf, bal: isFinite(r.bal) ? r.bal : null,
+        skip: '', cat: '', _uncertain: !anyNeg && !r.dirInf, bal: isFinite(r.bal) ? r.bal : null,
       };
     });
   }
@@ -273,12 +273,24 @@
     const pay = all.filter(t => (t.src === 'wx' || t.src === 'ali') && t.dir === 'out' && (!t.skip || /已退款|已关闭/.test(t.skip)));
     const byAmt = new Map();
     for (const t of pay) { const k = t.amt.toFixed(2); (byAmt.get(k) || byAmt.set(k, []).get(k)).push(t); }
+    // 中行“小额定期/薪金宝”类入账:若每月一笔、金额稳定且≥3000,那是工资自动转入,不是内部转账
+    const salaryLike = new Set();
+    {
+      const g = {};
+      for (const t of all) if (t.src === 'boc' && t.dir === 'in' && !t.manual && /定期/.test(t.type || '') && t.amt >= 3000) (g[t.party || ''] = g[t.party || ''] || []).push(t);
+      for (const arr of Object.values(g)) {
+        const ms = new Set(arr.map(t => t.date.slice(0, 7)));
+        const vals = arr.map(t => t.amt), mean = vals.reduce((x, y) => x + y, 0) / vals.length;
+        const sd = Math.sqrt(vals.reduce((x, y) => x + (y - mean) * (y - mean), 0) / vals.length);
+        if (ms.size >= 6 && arr.length / ms.size <= 2 && sd / mean <= 0.35) arr.forEach(t => { salaryLike.add(t); if (!t.catManual) t.cat = '工资'; });
+      }
+    }
     const used = new Set();
     for (const t of all) {
       if (t.src !== 'boc' || t.manual) continue;
       if (/^重复|^内部/.test(t.skip || '')) t.skip = '';
       if (t.skip) continue;
-      if (INTERNAL_BOC_RE.test(t.type || '')) { t.skip = '内部转账'; continue; }
+      if (INTERNAL_BOC_RE.test(t.type || '') && !salaryLike.has(t)) { t.skip = '内部转账'; continue; }
       const text = t.item || t.party || '';
       if (t.dir === 'out') {
         if (/信用卡|还款/.test(text)) { t.skip = '内部转账'; continue; }
