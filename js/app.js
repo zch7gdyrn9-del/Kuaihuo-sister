@@ -3,7 +3,7 @@
   'use strict';
   const { CATS, IN_CATS, CAT_ICON } = Logic;
   const $app = document.getElementById('app');
-  const defSettings = () => ({ budgets: {}, goals: [], rules: {}, lastBackup: 0, imports: [], fixed: [], fixedIgnore: [], skipParties: {}, accounts: [], saveTarget: null, catVer: 0 });
+  const defSettings = () => ({ budgets: {}, goals: [], rules: {}, lastBackup: 0, imports: [], fixed: [], fixedIgnore: [], skipParties: {}, accounts: [], manualIncomes: [], saveTarget: null, catVer: 0 });
 
   const S = {
     txs: [], settings: defSettings(),
@@ -19,7 +19,7 @@
   const todayStr = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
   const ymLabel = ym => `${ym.slice(0, 4)}年${Number(ym.slice(5))}月`;
   const catColor = id => (Logic.catInfo(id) || {}).color || 'var(--accent)';
-  const SRC = { wx: '微信', ali: '支付宝', boc: '中国银行' };
+  const SRC = { wx: '微信', ali: '支付宝', boc: '中国银行', manual: '手动' };
   const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
   const num = v => { const n = Number(v); return isFinite(n) ? n : 0; };
 
@@ -69,6 +69,21 @@
     ok: ['ok', '😊 正常'], warn: ['warn', '😟 接近'], full: ['over', '🛑 已花完'], over: ['over', '😱 超支'], nobudget: ['', '未设预算'], none: ['', '未设'],
   };
   const pbClass = st => st === 'over' || st === 'full' ? 'over' : st === 'warn' ? 'warn' : '';
+
+  // ---------- 手动固定收入:工资不在导入的账户里时,按月补记 ----------
+  function syncManualIncomes() {
+    S.txs = S.txs.filter(t => t.src !== 'manual');
+    const now = todayStr().slice(0, 7);
+    for (const it of S.settings.manualIncomes || []) {
+      let [y, m] = it.from.split('-').map(Number);
+      const end = (it.to && it.to < now) ? it.to : now;
+      while (`${y}-${String(m).padStart(2, '0')}` <= end) {
+        const ym = `${y}-${String(m).padStart(2, '0')}`;
+        S.txs.push({ id: `manual:${it.id}:${ym}`, src: 'manual', date: ym + '-10', time: '', amt: it.amount, dir: 'in', party: it.name, item: '手动固定收入', type: '手动', method: '', note: '', skip: '', cat: it.cat || '工资', catManual: true });
+        m++; if (m > 12) { m = 1; y++; }
+      }
+    }
+  }
 
   // ---------- 分类助手:按金额列出待整理的商户/对象 ----------
   const UNSURE = ['其他', '转账', '转账收入', '其他收入'];
@@ -276,6 +291,8 @@
           ${fixedRows || '<p class="hint">至少 2 个完整月的数据后会自动识别。</p>'}${annual}
           <div class="btns" style="margin-top:12px"><button class="btn ghost block" data-act="addfixed">＋ 手动添加固定支出(如年缴保险)</button></div>
           <p class="hint" style="margin-top:10px">同一分类只要手动添加了项目,该分类就以手动为准,不再叠加自动识别,避免重复。年缴按 12 个月均摊;缴费当月会显示超出预算,属正常。</p></section>
+        <section class="card" style="margin-top:14px"><h2>补记固定收入 <button class="chip" data-act="addincome">＋ 添加</button></h2>
+          ${(S.settings.manualIncomes || []).map((x, i) => `<div class="field"><div>${esc(x.name)}<div class="hint">每月 ${money(x.amount)} · ${x.from} 起${x.to ? ' 至 ' + x.to : ''} · 计入收入</div></div><button class="hint" data-act="delincome" data-i="${i}">删除</button></div>`).join('') || '<p class="hint" style="margin:0">如果工资不是发到微信、支付宝、中国银行这三个来源里,账单里就看不到它,收入和储蓄率会偏低。在这里按月补记一笔固定收入,统计和预算就准了。</p>'}</section>
         <section class="card" style="margin-top:14px"><h2>应急金目标</h2><div class="field"><div>6 个月支出<div class="hint">建议先存够这一笔再做其他目标</div></div><b class="num">${money(sp.emergency)}</b></div>
           <div class="field"><div>按当前每月可存,需要</div><b class="num">${sp.capacity > 0 ? Math.ceil(sp.emergency / sp.capacity) + ' 个月' : '–'}</b></div></section>
         <section class="card" style="margin-top:14px"><h2>我的目标 <button class="chip" data-act="addgoal">＋ 添加</button></h2>
@@ -463,7 +480,7 @@
       <section class="card" style="margin-top:14px"><h2>其他</h2><div class="btns">
         ${demoN ? `<button class="btn ghost block" data-act="cleardemo">清除示例数据(${demoN} 条)</button>` : `<button class="btn ghost block" data-act="demo">载入示例数据</button>`}
         <button class="btn danger block" data-act="wipe">删除全部数据</button></div>
-        <p class="hint" style="margin-top:10px">已学习的分类规则:${Object.keys(S.settings.rules).length} 条 · 版本 1.6</p></section>`;
+        <p class="hint" style="margin-top:10px">已学习的分类规则:${Object.keys(S.settings.rules).length} 条 · 版本 1.8</p></section>`;
   }
 
   // ---------- 弹层 ----------
@@ -586,6 +603,13 @@
         <div class="hint" style="margin:14px 0 2px;font-weight:600">历史记录</div>
         ${sn.map((s, i) => `<div class="field"><span class="num">${s.date}</span><div style="text-align:right"><b class="num">${money(s.amount)}</b> <button class="hint" data-act="delsnap" data-d="${s.date}">删除</button></div></div>`).join('') || '<p class="hint">还没有记录</p>'}
         <div class="btns" style="margin-top:12px"><button class="btn danger block" data-act="delacct">删除这个账户</button><button class="btn ghost block" data-act="close">关闭</button></div>`;
+    } else if (sh.type === 'income') {
+      body = `<h3>补记固定收入</h3><div class="hint">每个月自动记一笔,从起始月份到当前月。金额填税后到手的。</div>
+        <div class="field"><span>名称</span><input type="text" id="i_name" value="工资"></div>
+        <div class="field"><span>每月金额</span><input type="number" inputmode="decimal" id="i_amt" placeholder="如 15000"></div>
+        <div class="field"><span>从哪个月起</span><input type="month" id="i_from" value="${(Object.keys(Logic.byMonth(S.txs)).sort()[0]) || todayStr().slice(0, 7)}"></div>
+        <div class="field"><span>到哪个月止(可空)</span><input type="month" id="i_to"></div>
+        <div class="btns" style="margin-top:14px"><button class="btn block" data-act="saveincome">保存</button><button class="btn ghost block" data-act="close">取消</button></div>`;
     } else if (sh.type === 'diag') {
       body = `<h3>脱敏诊断报告</h3><div class="hint">已去除姓名、商户名、卡号、备注和具体金额,只有笔数、占比、金额档位。请先通读一遍,确认没有不想发的内容,再复制。</div>
         <textarea class="diagtext" readonly>${esc(sh.text)}</textarea>
@@ -690,7 +714,7 @@
       S.settings = { ...S.settings, budgets: { ...S.settings.budgets, ...(s.budgets || {}) }, rules: { ...S.settings.rules, ...(s.rules || {}) },
         goals: (s.goals && s.goals.length) ? s.goals : S.settings.goals, fixed: (s.fixed && s.fixed.length) ? s.fixed : S.settings.fixed,
         fixedIgnore: s.fixedIgnore || S.settings.fixedIgnore, imports: s.imports || S.settings.imports,
-        accounts: (s.accounts && s.accounts.length) ? s.accounts : S.settings.accounts, skipParties: { ...S.settings.skipParties, ...(s.skipParties || {}) } };
+        accounts: (s.accounts && s.accounts.length) ? s.accounts : S.settings.accounts, manualIncomes: (s.manualIncomes && s.manualIncomes.length) ? s.manualIncomes : S.settings.manualIncomes, skipParties: { ...S.settings.skipParties, ...(s.skipParties || {}) } };
       S.month = ''; save(); toast(`已恢复,新增 ${n} 条`);
     } catch (e) { toast('恢复失败:' + e.message); }
   }
@@ -752,6 +776,14 @@
         a.snaps = a.snaps.filter(s => s.date !== b.date); a.snaps.push({ date: b.date, amount: b.bal });
         save(); toast('已记入账户'); break;
       }
+      case 'addincome': S.sheet = { type: 'income' }; break;
+      case 'saveincome': {
+        const it = { id: 'i' + Date.now().toString(36), name: document.getElementById('i_name').value.trim() || '工资', amount: num(document.getElementById('i_amt').value), from: document.getElementById('i_from').value, to: document.getElementById('i_to').value };
+        if (it.amount <= 0 || !it.from) { toast('请填写金额和起始月份'); return; }
+        S.settings.manualIncomes = S.settings.manualIncomes || []; S.settings.manualIncomes.push(it);
+        syncManualIncomes(); S.sheet = null; S.month = ''; save(); toast('已补记固定收入'); return;
+      }
+      case 'delincome': S.settings.manualIncomes.splice(Number(el.dataset.i), 1); syncManualIncomes(); save(); break;
       case 'diag': S.sheet = { type: 'diag', text: Diag.report(S.txs, S.settings, todayStr()) }; break;
       case 'copydiag': {
         const txt = S.sheet.text;
@@ -847,6 +879,7 @@
       if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
     } catch (e) { /* 首次或隐私模式 */ }
     try { migrate(); } catch (e) { /* 迁移失败不影响使用 */ }
+    try { if ((S.settings.manualIncomes || []).length) syncManualIncomes(); } catch (e) { /* 忽略 */ }
     const qp = new URLSearchParams(location.search); // 预览用:?demo&tab=plan&p=save
     if (qp.has('demo') && !S.txs.length) {
       S.txs = Demo.make(new Date().getFullYear()); Logic.applyCats(S.txs, S.settings.rules);

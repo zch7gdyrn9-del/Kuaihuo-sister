@@ -86,7 +86,7 @@
       if (vals.length < 5) continue;
       const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
       const sd = Math.sqrt(vals.reduce((a, b) => a + (b - mean) ** 2, 0) / vals.length);
-      if (mean >= 3000 && sd / mean <= 0.35) for (const t of arr) t.cat = '工资';
+      if (mean >= 3000 && sd / mean <= 0.35 && arr.length / vals.length <= 2) for (const t of arr) t.cat = '工资';
     }
   }
 

@@ -18,7 +18,7 @@
   const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '–';
   const top = (obj, n) => Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, n);
   const inc = (o, k, d = 1) => { o[k] = (o[k] || 0) + d; };
-  const SRC = { wx: '微信', ali: '支付宝', boc: '中国银行' };
+  const SRC = { wx: '微信', ali: '支付宝', boc: '中国银行', manual: '手动' };
   const WALLET_RE = /财付通|微信|Tenpay|支付宝|Alipay|蚂蚁|拉卡拉/i;
 
   function report(allTxs, settings, today) {
@@ -26,7 +26,7 @@
     const real = allTxs.filter(t => !t.demo);
     const demoOnly = !real.length && allTxs.length > 0;
     const txs = real.length ? real : allTxs;
-    L.push('【小账本 · 脱敏诊断报告】版本 1.6');
+    L.push('【小账本 · 脱敏诊断报告】版本 1.8');
     L.push('已去除:姓名、商户名、卡号、备注、具体金额、具体日期。只含笔数、占比、金额档位和文字形状。');
     if (demoOnly) L.push('(注意:当前只有示例数据)');
     L.push('');
@@ -125,6 +125,21 @@
         L.push(`  ${SRC[src] || src}|${sh}|${cat}:${o.ms.size} 个月 ${o.n} 笔,占收入 ${pct(o.s, inSum)},单笔中位数档 ${bucket(o.a.sort((x, y) => x - y)[o.a.length >> 1])}`);
       }
       L.push('');
+    }
+    // 8b. 被排除的中行入账(查找工资去向):类型|排除原因|对象形状 -> 月数/笔数/金额档
+    {
+      const g = {};
+      for (const t of txs.filter(t => t.src === 'boc' && t.dir === 'in' && t.skip && t.amt >= 3000)) {
+        const k = [maskType(t.type), t.skip, shape(t.party)].join('|');
+        const o = g[k] || (g[k] = { ms: new Set(), n: 0, a: [] });
+        o.ms.add(t.date.slice(0, 7)); o.n++; o.a.push(t.amt);
+      }
+      const rows = Object.entries(g).sort((x, y) => y[1].n - x[1].n).slice(0, 8);
+      if (rows.length) {
+        L.push('■ 8b. 被排除的中行大额入账(≥3000;交易类型|排除原因|对象名形状)');
+        for (const [k, o] of rows) L.push(`  ${k}:${o.ms.size} 个月 ${o.n} 笔,中位数档 ${bucket(o.a.sort((x, y) => x - y)[o.a.length >> 1])}`);
+        L.push('');
+      }
     }
     // 9. 收入与固定支出
     const sg = Logic.suggest(txs, today), fp = Logic.fixedPlan(txs, today, settings);
