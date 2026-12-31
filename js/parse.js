@@ -184,6 +184,26 @@
 
   const AMT_RE = /^-?\d{1,3}(,\d{3})*\.\d{2}$|^-?\d+\.\d{2}$/;
 
+  // 从 BOC 一行的"附言/对方"文字里拆出:时间、交易名称、对方户名(去掉分隔线、卡号、渠道词)
+  const CHANNEL_RE = /^(手机银行|网上银行|网银|银企对接|柜台|ATM|网上快捷|快捷支付|电子渠道|个人网银)/;
+  function cleanBoc(desc) {
+    let s = String(desc || '');
+    const tm = s.match(/\b(\d{2}:\d{2}(?::\d{2})?)\b/);
+    s = s.replace(/\b\d{2}:\d{2}(?::\d{2})?\b/, ' ');
+    const toks = s.split(/\s+/).filter(x => x && !/^[-—_=*·.]+$/.test(x));
+    const type = toks[0] || '';
+    let party = '';
+    const ci = toks.findIndex(x => /\d{3,}\*{2,}\d{2,}/.test(x));
+    if (ci >= 0) {
+      const before = toks[ci].replace(/\d{3,}\*{2,}\d{2,}/, '').trim();
+      party = before || toks[ci - 1] || '';
+    } else {
+      party = toks.slice(1).find(x => !CHANNEL_RE.test(x)) || '';
+    }
+    if (party === type || CHANNEL_RE.test(party)) party = '';
+    return { time: tm ? tm[1] : '', type, party: party || type };
+  }
+
   function parseBocLines(lines) {
     const rows = [];
     for (const toks of lines) {
@@ -215,9 +235,10 @@
     return rows.map(r => {
       const dir = r.neg ? 'out' : (anyNeg ? 'in' : (r.dirInf || 'in'));
       const amt = Math.abs(r.amtRaw);
+      const cb = cleanBoc(r.desc);
       return {
         id: uniqId('boc:' + hash([r.d.date, amt, r.bal, r.desc].join('|')), counts), src: 'boc',
-        date: r.d.date, time: '', amt, dir, party: r.desc.slice(0, 40), item: r.desc, type: '', method: '', note: '',
+        date: r.d.date, time: cb.time.slice(0, 5), amt, dir, party: cb.party.slice(0, 30), item: r.desc, type: cb.type, method: '', note: '',
         skip: '', cat: '', _uncertain: !anyNeg && !r.dirInf,
       };
     });
@@ -268,5 +289,5 @@
     return all;
   }
 
-  G.Parse = { parseFile, parseBill, parseBocLines, readTable, parseCSV, decodeText, reconcile, hash, normDate };
+  G.Parse = { parseFile, parseBill, parseBocLines, cleanBoc, readTable, parseCSV, decodeText, reconcile, hash, normDate };
 })(globalThis);
