@@ -239,7 +239,7 @@
       return {
         id: uniqId('boc:' + hash([r.d.date, amt, r.bal, r.desc].join('|')), counts), src: 'boc',
         date: r.d.date, time: cb.time.slice(0, 5), amt, dir, party: cb.party.slice(0, 30), item: r.desc, type: cb.type, method: '', note: '',
-        skip: '', cat: '', _uncertain: !anyNeg && !r.dirInf,
+        skip: INTERNAL_BOC_RE.test(cb.type) ? '内部转账' : '', cat: '', _uncertain: !anyNeg && !r.dirInf, bal: isFinite(r.bal) ? r.bal : null,
       };
     });
   }
@@ -264,10 +264,13 @@
 
   // ---------- 跨来源去重 ----------
   const WALLET_RE = /财付通|微信|Tenpay|支付宝|Alipay|蚂蚁|拉卡拉/i;
+  // 自己账户之间的搬运:银证转账、定期存取等,不算收支
+  const INTERNAL_BOC_RE = /银证|银期|证券|定期|大额存单|通知存款|转存/;
   function dayDiff(a, b) { return Math.abs((Date.parse(a) - Date.parse(b)) / 864e5); }
 
   function reconcile(all) {
-    const pay = all.filter(t => (t.src === 'wx' || t.src === 'ali') && !t.skip && t.dir === 'out');
+    // 已退款的微信/支付宝订单也参与匹配:BOC 里对应的那笔支出应一并排除(退款那笔本身按内部转账排除)
+    const pay = all.filter(t => (t.src === 'wx' || t.src === 'ali') && t.dir === 'out' && (!t.skip || /已退款|已关闭/.test(t.skip)));
     const byAmt = new Map();
     for (const t of pay) { const k = t.amt.toFixed(2); (byAmt.get(k) || byAmt.set(k, []).get(k)).push(t); }
     const used = new Set();
@@ -275,12 +278,14 @@
       if (t.src !== 'boc' || t.manual) continue;
       if (/^重复|^内部/.test(t.skip || '')) t.skip = '';
       if (t.skip) continue;
+      if (INTERNAL_BOC_RE.test(t.type || '')) { t.skip = '内部转账'; continue; }
       const text = t.item || t.party || '';
       if (t.dir === 'out') {
         if (/信用卡|还款/.test(text)) { t.skip = '内部转账'; continue; }
         if (WALLET_RE.test(text)) {
-          const cands = (byAmt.get(t.amt.toFixed(2)) || []).filter(p => !used.has(p.id) && dayDiff(p.date, t.date) <= 2);
-          if (cands.length) { used.add(cands[0].id); t.skip = '重复(已在微信/支付宝中)'; }
+          const cands = (byAmt.get(t.amt.toFixed(2)) || []).filter(p => !used.has(p.id) && dayDiff(p.date, t.date) <= 3)
+            .sort((a, b) => (a.skip ? 1 : 0) - (b.skip ? 1 : 0) || dayDiff(a.date, t.date) - dayDiff(b.date, t.date));
+          if (cands.length) { used.add(cands[0].id); t.skip = cands[0].skip ? '重复(已退款订单)' : '重复(已在微信/支付宝中)'; }
         }
       } else if (WALLET_RE.test(text) && /提现|转入|退款|零钱/.test(text)) {
         t.skip = '内部转账';

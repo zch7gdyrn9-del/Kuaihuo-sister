@@ -38,22 +38,33 @@
     ['人情', /红包|礼金|份子|礼物|请客/],
   ];
   const TRANSFER_TYPE_RE = /转账|汇款|跨行|转入|转出/;
+  // 支付宝自带的"交易分类",比关键词可靠;强规则(房贷/保险/亲子/居住)仍优先
+  const TYPE_MAP = [
+    [/餐饮美食|餐饮/, '餐饮'], [/日用百货|服饰装扮|数码电器|美容美发|家居家装|运动户外|商业服务|宠物|购物/, '购物'],
+    [/交通出行|爱车养车/, '交通'], [/充值缴费|住房物业|生活缴费|生活服务/, '居住通讯'], [/医疗健康/, '医疗'],
+    [/酒店旅游|旅游出行/, '旅行'], [/文化休闲|休闲娱乐|游戏/, '娱乐'], [/母婴亲子|教育培训|亲子/, '亲子'], [/保险/, '保险'],
+  ];
   const IN_RULES = [
     ['工资', /工资|薪|代发|奖金|劳务/],
-    ['理财', /利息|收益|理财|分红|基金|股息/],
+    ['理财', /利息|结息|收益|理财|分红|基金|股息/],
     ['退款', /退款|退还|返还/],
-    ['转账收入', /转账|汇款|跨行|提现|转入|红包|手机银行|网上银行|退保|保险|平安/],
+    ['转账收入', /转账|汇款|跨行|提现|转入|红包|存款|手机银行|网上银行|退保|保险|平安/],
   ];
 
   function guessCat(t, userRules) {
     const key = (t.party || t.item || '').trim();
-    if (userRules && key && userRules[key]) return userRules[key];
+    if (userRules && key) { // 规则按"对方|方向"存;旧版只按对方存的规则仅用于支出
+      const r = userRules[key + '|' + t.dir] || (t.dir === 'out' ? userRules[key] : null);
+      if (r && (t.dir === 'in' ? IN_CATS.includes(r) : !IN_CATS.includes(r))) return r;
+    }
     const text = [t.party, t.item, t.type, t.note].join(' ');
     if (t.dir === 'in') {
       for (const [c, re] of IN_RULES) if (re.test(text)) return c;
       return '其他收入';
     }
-    for (const [c, re] of RULES) if (re.test(text)) return c;
+    for (const [c, re] of RULES.slice(0, 4)) if (re.test(text)) return c;
+    for (const [re, c] of TYPE_MAP) if (re.test(t.type || '')) return c;
+    for (const [c, re] of RULES.slice(4)) if (re.test(text)) return c;
     if (TRANSFER_TYPE_RE.test((t.type || '') + ' ' + (t.party || ''))) return '转账';
     return '其他';
   }

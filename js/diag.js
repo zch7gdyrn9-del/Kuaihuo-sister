@@ -25,7 +25,7 @@
     const real = allTxs.filter(t => !t.demo);
     const demoOnly = !real.length && allTxs.length > 0;
     const txs = real.length ? real : allTxs;
-    L.push('【小账本 · 脱敏诊断报告】版本 1.3');
+    L.push('【小账本 · 脱敏诊断报告】版本 1.5');
     L.push('已去除:姓名、商户名、卡号、备注、具体金额、具体日期。只含笔数、占比、金额档位和文字形状。');
     if (demoOnly) L.push('(注意:当前只有示例数据)');
     L.push('');
